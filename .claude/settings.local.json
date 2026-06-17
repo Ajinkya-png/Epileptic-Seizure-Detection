@@ -1,7 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(\"C:/Users/Asus/AppData/Local/Programs/Python/Python312/python.exe\" \"C:/Users/Asus/AppData/Roaming/write_loader.py\")"
-    ]
-  }
-}
