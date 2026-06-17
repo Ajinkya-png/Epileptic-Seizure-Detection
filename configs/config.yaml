@@ -1,0 +1,89 @@
+# =============================================================================
+# Epileptic Seizure Detection — Master Configuration
+# =============================================================================
+
+# ── Reproducibility ──────────────────────────────────────────────────────────
+seed: 42
+
+# ── Dataset ──────────────────────────────────────────────────────────────────
+data:
+  url: "https://archive.ics.uci.edu/static/public/388/epileptic+seizure+recognition.zip"
+  raw_path: "data/raw/data.csv"
+  processed_dir: "data/processed"
+  num_features: 178          # EEG time-steps per sample
+  num_classes: 2             # binary: seizure vs. non-seizure
+  classification_mode: "binary"   # "binary" | "multiclass"
+  test_size: 0.15
+  val_size:  0.15
+  # class_names (binary)
+  class_names: ["Non-Seizure", "Seizure"]
+
+# ── Preprocessing ─────────────────────────────────────────────────────────────
+preprocessing:
+  normalize: true            # z-score normalization per sample
+  add_noise_augment: true    # Gaussian noise augmentation on train set
+  noise_std: 0.05
+  apply_bandpass: true       # Butterworth bandpass filter
+  bandpass_low: 0.5          # Hz
+  bandpass_high: 40.0        # Hz
+  sample_rate: 173.61        # Hz (UCI dataset)
+
+# ── Training (shared defaults) ────────────────────────────────────────────────
+training:
+  epochs: 100
+  batch_size: 64
+  early_stopping_patience: 15
+  reduce_lr_patience: 8
+  reduce_lr_factor: 0.5
+  min_lr: 1.0e-6
+  checkpoint_dir: "results/models"
+  log_dir: "results/logs"
+  class_weight_mode: "balanced"   # combat class imbalance
+
+# ── Model-specific overrides ──────────────────────────────────────────────────
+models:
+  lenet:
+    learning_rate: 0.001
+    dropout_rate: 0.3
+    batch_size: 64
+    epochs: 80
+
+  alexnet:
+    learning_rate: 0.0005
+    dropout_rate: 0.4
+    batch_size: 64
+    epochs: 100
+
+  resnet:
+    learning_rate: 0.001
+    dropout_rate: 0.3
+    batch_size: 64
+    epochs: 100
+    num_blocks: [2, 2, 2]      # blocks per stage
+
+  googlenet:
+    learning_rate: 0.0003
+    dropout_rate: 0.4
+    batch_size: 32
+    epochs: 120
+    aux_loss_weight: 0.3       # auxiliary classifier contribution
+
+# ── Hyperparameter Tuning ─────────────────────────────────────────────────────
+hyperparameter_tuning:
+  enabled: true
+  target_model: "googlenet"   # tune this model
+  max_trials: 30
+  executions_per_trial: 1
+  tuner_dir: "results/hp_tuning"
+  objective: "val_accuracy"
+  search_space:
+    learning_rate: [0.0001, 0.0003, 0.001, 0.003]
+    batch_size:    [16, 32, 64]
+    dropout_rate:  [0.2, 0.3, 0.4, 0.5]
+    num_inception_blocks: [3, 4, 5]
+
+# ── Evaluation ───────────────────────────────────────────────────────────────
+evaluation:
+  results_dir: "results/reports"
+  plots_dir:   "results/plots"
+  fp_baseline_model: "lenet"   # reference model for false-positive comparison

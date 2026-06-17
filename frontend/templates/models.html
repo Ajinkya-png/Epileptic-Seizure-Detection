@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+
+{% block title %}Models{% endblock %}
+{% block page_title %}Model Architectures{% endblock %}
+{% block page_subtitle %}Architecture details and performance comparison across all four CNNs{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+
+<!-- ── Architecture cards ─────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-title">Architectures</div>
+
+  <div class="arch-grid">
+    {% set colors = {
+      'lenet':     'var(--info)',
+      'alexnet':   'var(--yellow)',
+      'resnet':    'var(--accent)',
+      'googlenet': 'var(--warn)'
+    } %}
+
+    {% for name, info in arch_info.items() %}
+      {% set m = namespace(acc=none, f1=none, auc=none, fpr=none) %}
+      {% for r in metrics %}
+        {% if r.model == name %}
+          {% set m.acc = r.accuracy %}
+          {% set m.f1  = r.f1_score %}
+          {% set m.auc = r.auc %}
+          {% set m.fpr = r.false_positive_rate %}
+        {% endif %}
+      {% endfor %}
+
+      <div class="arch-card" style="border-top:2px solid {{ colors[name] }};">
+        <div class="arch-card-head">
+          <div class="arch-card-name">{{ info.full_name }}</div>
+          <div class="arch-card-year">{{ info.year }}</div>
+        </div>
+
+        <div class="arch-pill-row">
+          <span class="arch-pill">{{ info.depth }}</span>
+          <span class="arch-pill">{{ info.params }}</span>
+        </div>
+
+        <div class="arch-pill-row">
+          {% for feat in info.key_feature.split(', ') %}
+            <span class="arch-pill" style="color:var(--info);">{{ feat }}</span>
+          {% endfor %}
+        </div>
+
+        <p class="arch-desc">{{ info.description }}</p>
+
+        <div class="arch-metrics">
+          <div class="arch-metric">
+            {% if m.acc is not none %}
+              <span class="arch-metric-val">{{ "%.1f"|format(m.acc * 100) }}%</span>
+            {% else %}
+              <span class="arch-metric-val na">—</span>
+            {% endif %}
+            <span class="arch-metric-label">Accuracy</span>
+          </div>
+          <div class="arch-metric">
+            {% if m.f1 is not none %}
+              <span class="arch-metric-val">{{ "%.3f"|format(m.f1) }}</span>
+            {% else %}
+              <span class="arch-metric-val na">—</span>
+            {% endif %}
+            <span class="arch-metric-label">F1 Score</span>
+          </div>
+          <div class="arch-metric">
+            {% if m.auc is not none %}
+              <span class="arch-metric-val">{{ "%.3f"|format(m.auc) }}</span>
+            {% else %}
+              <span class="arch-metric-val na">—</span>
+            {% endif %}
+            <span class="arch-metric-label">AUC</span>
+          </div>
+        </div>
+
+        <!-- Status badge -->
+        {% if status and status[name] %}
+          {% if status[name].trained %}
+            <div class="flex-between" style="margin-top:4px;">
+              <span class="tag tag-green">Trained</span>
+              {% if status[name].saved_at %}
+                <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-mono);">
+                  {{ status[name].saved_at }}
+                </span>
+              {% endif %}
+            </div>
+          {% else %}
+            <span class="tag tag-yellow" style="margin-top:4px;">Not trained</span>
+          {% endif %}
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+
+<!-- ── Detailed metrics table ─────────────────────────────────────── -->
+{% if metrics %}
+<div class="section">
+  <div class="section-title">Full metrics table</div>
+
+  <div class="card">
+    <div class="card-body" style="padding:0;">
+      <div class="table-wrap">
+        {% set best_acc  = metrics | map(attribute='accuracy')           | select('ne', none) | list | max %}
+        {% set best_f1   = metrics | map(attribute='f1_score')           | select('ne', none) | list | max %}
+        {% set best_auc  = metrics | map(attribute='auc')                | select('ne', none) | list | max %}
+        {% set best_prec = metrics | map(attribute='precision')          | select('ne', none) | list | max %}
+        {% set best_rec  = metrics | map(attribute='recall')             | select('ne', none) | list | max %}
+        {% set min_fpr   = metrics | map(attribute='false_positive_rate')| select('ne', none) | list | min %}
+
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Accuracy</th>
+              <th>Precision</th>
+              <th>Recall</th>
+              <th>F1</th>
+              <th>AUC-ROC</th>
+              <th>FPR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in metrics %}
+            <tr>
+              <td class="mono">{{ r.model }}</td>
+              <td {% if r.accuracy == best_acc %}class="best-val"{% endif %}>
+                {{ "%.2f"|format(r.accuracy * 100) }}%
+              </td>
+              <td {% if r.precision == best_prec %}class="best-val"{% endif %}>
+                {{ "%.3f"|format(r.precision) if r.precision is not none else "—" }}
+              </td>
+              <td {% if r.recall == best_rec %}class="best-val"{% endif %}>
+                {{ "%.3f"|format(r.recall) if r.recall is not none else "—" }}
+              </td>
+              <td {% if r.f1_score == best_f1 %}class="best-val"{% endif %}>
+                {{ "%.3f"|format(r.f1_score) if r.f1_score is not none else "—" }}
+              </td>
+              <td {% if r.auc == best_auc %}class="best-val"{% endif %}>
+                {{ "%.4f"|format(r.auc) if r.auc is not none else "—" }}
+              </td>
+              <td {% if r.false_positive_rate == min_fpr %}class="best-val"{% endif %}>
+                {{ "%.4f"|format(r.false_positive_rate) if r.false_positive_rate is not none else "—" }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+
+<!-- ── Chart comparison ───────────────────────────────────────────── -->
+{% if metrics %}
+<div class="two-col">
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Accuracy comparison</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-container">
+        <canvas id="acc-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">False Positive Rate</span>
+      <span class="card-meta">lower is better</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-container">
+        <canvas id="fpr-chart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const METRICS = {{ metrics | tojson }};
+</script>
+{% endif %}
+
+
+<!-- ── Empty state (no metrics yet) ──────────────────────────────── -->
+{% if not metrics %}
+<div class="card" style="margin-top:24px;">
+  <div class="card-body">
+    <div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M3 3v18h18"/>
+        <path d="M18 17V9"/>
+        <path d="M13 17V5"/>
+        <path d="M8 17v-3"/>
+      </svg>
+      <span class="empty-state-title">No evaluation results yet</span>
+      <span class="empty-state-sub">
+        Train models with <code>python scripts/train_all.py</code> then run
+        <code>python scripts/evaluate_all.py</code> to populate charts and the table.
+      </span>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+
+{% block scripts %}
+{% if metrics %}
+<script>
+(function() {
+  const metrics = window.METRICS || METRICS;
+  const labels  = metrics.map(m => m.model);
+  const chartDefaults = {
+    responsive: true,
+    maintainAspectRatio: true,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#1c2230',
+        borderColor: '#2a3347',
+        borderWidth: 1,
+        titleColor: '#e6edf3',
+        bodyColor: '#8b949e',
+        padding: 10,
+        cornerRadius: 6,
+      }
+    },
+    scales: {
+      x: {
+        grid: { color: '#1c2230' },
+        ticks: { color: '#8b949e', font: { size: 11 } },
+      },
+      y: {
+        grid: { color: '#1c2230' },
+        ticks: { color: '#8b949e', font: { size: 11 } },
+      }
+    }
+  };
+
+  // Accuracy chart
+  const accCtx = document.getElementById('acc-chart');
+  if (accCtx) {
+    new Chart(accCtx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          data: metrics.map(m => +(m.accuracy * 100).toFixed(2)),
+          backgroundColor: ['#58a6ff','#d29922','#3fb950','#f85149'],
+          borderRadius: 4,
+          borderSkipped: false,
+        }]
+      },
+      options: {
+        ...chartDefaults,
+        scales: {
+          ...chartDefaults.scales,
+          y: {
+            ...chartDefaults.scales.y,
+            min: Math.max(0, Math.min(...metrics.map(m => m.accuracy * 100)) - 2),
+            max: 100,
+            ticks: { ...chartDefaults.scales.y.ticks, callback: v => v + '%' }
+          }
+        }
+      }
+    });
+  }
+
+  // FPR chart
+  const fprCtx = document.getElementById('fpr-chart');
+  if (fprCtx && metrics.some(m => m.false_positive_rate != null)) {
+    new Chart(fprCtx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          data: metrics.map(m => m.false_positive_rate != null ? +(m.false_positive_rate).toFixed(4) : 0),
+          backgroundColor: ['rgba(88,166,255,.7)','rgba(210,153,34,.7)','rgba(63,185,80,.7)','rgba(248,81,73,.7)'],
+          borderRadius: 4,
+          borderSkipped: false,
+        }]
+      },
+      options: {
+        ...chartDefaults,
+        scales: {
+          ...chartDefaults.scales,
+          y: {
+            ...chartDefaults.scales.y,
+            beginAtZero: true,
+            ticks: { ...chartDefaults.scales.y.ticks, callback: v => v.toFixed(3) }
+          }
+        }
+      }
+    });
+  }
+})();
+</script>
+{% endif %}
+{% endblock %}

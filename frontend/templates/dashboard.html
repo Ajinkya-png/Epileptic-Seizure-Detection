@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Overview{% endblock %}
+{% block page_subtitle %}UCI Epileptic Seizure dataset &mdash; model summary &amp; performance{% endblock %}
+
+{% block content %}
+
+<!-- ── Key statistics ─────────────────────────────────────────────── -->
+<div class="section">
+  <div class="stat-grid">
+
+    <div class="stat-tile info">
+      <span class="stat-label">Total samples</span>
+      <span class="stat-value">
+        {% if dataset_info.total %}
+          {{ "{:,}".format(dataset_info.total) }}
+        {% else %}—{% endif %}
+      </span>
+      <span class="stat-sub">178 EEG time-steps each</span>
+    </div>
+
+    <div class="stat-tile warn">
+      <span class="stat-label">Seizure</span>
+      <span class="stat-value">
+        {% if dataset_info.seizure %}
+          {{ "{:,}".format(dataset_info.seizure) }}
+        {% else %}—{% endif %}
+      </span>
+      <span class="stat-sub">
+        {% if dataset_info.seizure_pct %}
+          {{ dataset_info.seizure_pct }}% of dataset
+        {% else %}Class 1{% endif %}
+      </span>
+    </div>
+
+    <div class="stat-tile accent">
+      <span class="stat-label">Non-seizure</span>
+      <span class="stat-value">
+        {% if dataset_info.nonseizure %}
+          {{ "{:,}".format(dataset_info.nonseizure) }}
+        {% else %}—{% endif %}
+      </span>
+      <span class="stat-sub">Classes 2 – 5 merged</span>
+    </div>
+
+    <div class="stat-tile yellow">
+      <span class="stat-label">Models trained</span>
+      <span class="stat-value">
+        {% if status %}
+          {{ status.values() | selectattr('trained') | list | length }}/{{ status | length }}
+        {% else %}—{% endif %}
+      </span>
+      <span class="stat-sub">LeNet · AlexNet · ResNet · GoogLeNet</span>
+    </div>
+
+  </div>
+</div>
+
+
+<!-- ── Model status cards ─────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-title">Model checkpoints</div>
+
+  <div class="model-grid">
+    {% set model_labels = {
+      'lenet':     'LeNet-5',
+      'alexnet':   'AlexNet',
+      'resnet':    'ResNet',
+      'googlenet': 'GoogLeNet'
+    } %}
+
+    {% if status %}
+      {% for name, s in status.items() %}
+        {% set m = namespace(acc=none, f1=none) %}
+        {% for r in metrics %}
+          {% if r.model == name %}
+            {% set m.acc = r.accuracy %}
+            {% set m.f1  = r.f1_score %}
+          {% endif %}
+        {% endfor %}
+
+        <div class="model-card">
+          <div class="model-card-head">
+            <span class="model-card-name">{{ name }}</span>
+            {% if s.trained %}
+              <span class="model-badge trained">Trained</span>
+            {% else %}
+              <span class="model-badge untrained">Pending</span>
+            {% endif %}
+          </div>
+
+          <div class="model-card-metric">
+            {% if m.acc is not none %}
+              <span class="model-card-metric-val">{{ "%.1f"|format(m.acc * 100) }}%</span>
+            {% else %}
+              <span class="model-card-metric-val na">not evaluated</span>
+            {% endif %}
+            <span class="model-card-metric-label">Accuracy</span>
+          </div>
+
+          <div class="flex-between">
+            <span class="text-sm text-muted">F1&nbsp;
+              {% if m.f1 is not none %}
+                <span class="text-primary mono">{{ "%.3f"|format(m.f1) }}</span>
+              {% else %}—{% endif %}
+            </span>
+            {% if s.saved_at %}
+              <span class="model-card-saved">{{ s.saved_at }}</span>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="no-data">No model status available.</div>
+    {% endif %}
+  </div>
+</div>
+
+
+<!-- ── Performance table + dataset breakdown ─────────────────────── -->
+<div class="two-col">
+
+  <!-- Metrics table -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 19v-6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2z"/>
+          <path d="M15 13v6a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2z"/>
+          <path d="M9 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2z"/>
+        </svg>
+        Performance summary
+      </span>
+      <span class="card-meta">test set</span>
+    </div>
+    <div class="card-body" style="padding:0;">
+      {% if metrics %}
+        {% set best_acc = metrics | map(attribute='accuracy') | select('ne', none) | list | max %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Accuracy</th>
+                <th>F1</th>
+                <th>AUC</th>
+                <th>FPR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in metrics %}
+              <tr>
+                <td class="mono">{{ r.model }}</td>
+                <td {% if r.accuracy == best_acc %}class="best-val"{% endif %}>
+                  {{ "%.1f"|format(r.accuracy * 100) }}%
+                </td>
+                <td>{{ "%.3f"|format(r.f1_score) }}</td>
+                <td>{{ "%.3f"|format(r.auc) if r.auc is not none else "—" }}</td>
+                <td>{{ "%.3f"|format(r.false_positive_rate) if r.false_positive_rate is not none else "—" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M9 17H5a2 2 0 0 0-2 2v0a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v0a2 2 0 0 0-2-2h-4"/>
+            <path d="M12 3v14"/>
+          </svg>
+          <span class="empty-state-title">No evaluation data</span>
+          <span class="empty-state-sub">
+            Run <code>python scripts/evaluate_all.py</code> after training to populate this table.
+          </span>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Dataset breakdown -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M12 2a10 10 0 0 1 0 20"/>
+          <path d="M12 2v20"/>
+        </svg>
+        Dataset breakdown
+      </span>
+      <span class="card-meta">UCI #388</span>
+    </div>
+    <div class="card-body">
+      {% if dataset_info.total %}
+        <!-- Visual bar -->
+        <div style="margin-bottom:18px;">
+          <div style="display:flex; height:8px; border-radius:4px; overflow:hidden; gap:2px;">
+            <div style="flex:{{ dataset_info.seizure }}; background:var(--warn); border-radius:4px 0 0 4px;"></div>
+            <div style="flex:{{ dataset_info.nonseizure }}; background:var(--accent); border-radius:0 4px 4px 0;"></div>
+          </div>
+          <div class="flex-between mt-8">
+            <span class="text-sm" style="color:var(--warn);">Seizure {{ dataset_info.seizure_pct }}%</span>
+            <span class="text-sm" style="color:var(--accent);">Non-seizure {{ 100 - dataset_info.seizure_pct }}%</span>
+          </div>
+        </div>
+
+        <div class="metric-row">
+          <span class="metric-row-label">Total samples</span>
+          <span class="metric-row-val">{{ "{:,}".format(dataset_info.total) }}</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-row-label">Seizure (class 1)</span>
+          <span class="metric-row-val" style="color:var(--warn);">{{ "{:,}".format(dataset_info.seizure) }}</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-row-label">Non-seizure (2–5)</span>
+          <span class="metric-row-val" style="color:var(--accent);">{{ "{:,}".format(dataset_info.nonseizure) }}</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-row-label">EEG features</span>
+          <span class="metric-row-val">178</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-row-label">Task</span>
+          <span class="metric-row-val">Binary classification</span>
+        </div>
+      {% else %}
+        <div class="empty-state" style="padding:32px 0;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+          <span class="empty-state-title">Dataset not found</span>
+          <span class="empty-state-sub">Place <code>data.csv</code> at <code>data/raw/data.csv</code> to see stats.</span>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+</div>
+
+
+<!-- ── Train Models panel ──────────────────────────────────────────── -->
+<div class="section" style="margin-top:32px;">
+  <div class="section-title">Train Models</div>
+
+  <div class="card" id="train-card">
+    <div class="card-header">
+      <span class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        Model Training
+      </span>
+      <div class="flex-center gap-8">
+        <span id="train-status-badge" class="tag" style="display:none;"></span>
+        <span class="card-meta" id="train-card-meta">select models and start</span>
+      </div>
+    </div>
+
+    <div class="card-body">
+      <!-- Model checkboxes -->
+      <div style="margin-bottom:16px;">
+        <div class="form-label" style="margin-bottom:8px;">Select models to train</div>
+        <div class="train-model-grid" id="train-model-grid">
+          {% for name in ['lenet', 'alexnet', 'resnet', 'googlenet'] %}
+            {% set is_trained = status and status[name] and status[name].trained %}
+            <label class="train-model-checkbox" data-model="{{ name }}">
+              <input type="checkbox" class="model-checkbox" value="{{ name }}"
+                     {% if not is_trained %}checked{% endif %} />
+              <span class="train-model-label">
+                <span class="train-model-name">{{ name }}</span>
+                {% if is_trained %}
+                  <span class="tag tag-green train-model-status-tag">trained</span>
+                {% else %}
+                  <span class="tag tag-yellow train-model-status-tag">pending</span>
+                {% endif %}
+              </span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- Options row -->
+      <div style="display:flex; align-items:center; gap:20px; margin-bottom:16px; flex-wrap:wrap;">
+        <label class="flex-center gap-8" style="cursor:pointer; font-size:12px; color:var(--text-secondary); user-select:none;">
+          <input type="checkbox" id="train-tune-check" style="accent-color:var(--info); width:13px; height:13px;" />
+          Run hyperparameter tuning
+        </label>
+        <label class="flex-center gap-8" style="cursor:pointer; font-size:12px; color:var(--text-secondary); user-select:none;">
+          <input type="checkbox" id="train-eval-check" checked style="accent-color:var(--info); width:13px; height:13px;" />
+          Auto-evaluate after training
+        </label>
+      </div>
+
+      <!-- Action buttons -->
+      <div class="flex-center gap-8" style="margin-bottom:18px;">
+        <button class="btn btn-primary" id="btn-train-start">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          Start Training
+        </button>
+        <button class="btn btn-outline" id="btn-train-stop" style="display:none; border-color:var(--warn); color:var(--warn);">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+          </svg>
+          Stop
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btn-train-clear-log" style="display:none;">
+          Clear log
+        </button>
+        <span class="spinner" id="train-spinner" style="margin-left:4px;"></span>
+      </div>
+
+      <!-- Terminal log -->
+      <div id="train-log-wrap" style="display:none;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted);">
+            Output
+          </span>
+          <span id="train-log-lines" style="font-size:10px; color:var(--text-muted); font-family:var(--font-mono);"></span>
+        </div>
+        <div class="train-log" id="train-log"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

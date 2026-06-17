@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+
+{% block title %}Predict{% endblock %}
+{% block page_title %}Run Inference{% endblock %}
+{% block page_subtitle %}Load an EEG sample and run it through a trained model{% endblock %}
+
+{% block content %}
+
+{% if not trained_models %}
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-body">
+    <div class="empty-state" style="padding:32px 0;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="12"/>
+        <line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <span class="empty-state-title">No trained models</span>
+      <span class="empty-state-sub">
+        Run <code>python scripts/train_all.py</code> first to create model checkpoints, then reload this page.
+      </span>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="predict-layout">
+
+  <!-- ── Left column: waveform + controls ─────────────────────────── -->
+  <div style="display:flex; flex-direction:column; gap:16px;">
+
+    <!-- Waveform card -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+          </svg>
+          EEG Signal
+        </span>
+        <div class="flex-center gap-8">
+          <span id="sample-label-badge" class="tag" style="display:none;"></span>
+          <span class="card-meta" id="sample-info">178 data points &mdash; 1 s window @ 173 Hz</span>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="waveform-toolbar">
+          <div class="form-group" style="flex-direction:row; align-items:center; gap:8px;">
+            <label class="form-label" style="margin:0; white-space:nowrap;">Sample filter</label>
+            <select id="sample-filter" class="select" style="width:140px;">
+              <option value="any">Any</option>
+              <option value="seizure">Seizure only</option>
+              <option value="normal">Non-seizure only</option>
+            </select>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btn-load-sample" {% if not trained_models %}style="opacity:.4; pointer-events:none;"{% endif %}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            Load sample
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btn-clear" disabled>Clear</button>
+        </div>
+
+        <div class="waveform-container">
+          <canvas id="eeg-canvas"></canvas>
+          <div id="waveform-placeholder" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;">
+            <span style="font-size:12px; color:var(--text-muted);">Load a sample to see the EEG trace</span>
+          </div>
+        </div>
+        <div class="waveform-labels">
+          <span>0 ms</span>
+          <span>250 ms</span>
+          <span>500 ms</span>
+          <span>750 ms</span>
+          <span>1000 ms</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Run controls -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          Run inference
+        </span>
+      </div>
+      <div class="card-body" style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
+        <div class="form-group" style="min-width:160px; flex:1;">
+          <label class="form-label" for="model-select">Model</label>
+          <select id="model-select" class="select">
+            {% if trained_models %}
+              {% for m in trained_models %}
+                <option value="{{ m }}">{{ m | capitalize }}</option>
+              {% endfor %}
+            {% else %}
+              <option value="" disabled>No models trained</option>
+            {% endif %}
+          </select>
+        </div>
+
+        <button class="btn btn-primary btn-lg" id="btn-predict"
+                {% if not trained_models %}disabled{% endif %}>
+          <span class="spinner" id="predict-spinner"></span>
+          <svg id="predict-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          Predict
+        </button>
+
+        <button class="btn btn-outline" id="btn-run-all"
+                {% if not trained_models %}disabled{% endif %}>
+          Run all models
+        </button>
+      </div>
+    </div>
+
+    <!-- All-models comparison (shown after "run all") -->
+    <div class="card" id="all-models-card" style="display:none;">
+      <div class="card-header">
+        <span class="card-title">All-model comparison</span>
+        <span class="card-meta" id="all-models-subtitle"></span>
+      </div>
+      <div class="card-body" style="padding:0;">
+        <div class="table-wrap">
+          <table id="all-models-table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Prediction</th>
+                <th>Probability</th>
+                <th>Confidence</th>
+              </tr>
+            </thead>
+            <tbody id="all-models-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Right column: result panel ───────────────────────────────── -->
+  <div style="display:flex; flex-direction:column; gap:16px;">
+
+    <!-- Probability gauge -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Seizure probability</span>
+      </div>
+      <div class="card-body">
+        <div class="gauge-wrap">
+          <svg id="gauge-svg" viewBox="0 0 140 80" fill="none">
+            <!-- track -->
+            <path d="M10 75 A60 60 0 0 1 130 75" stroke="#2a3347" stroke-width="10" stroke-linecap="round" fill="none"/>
+            <!-- fill — animated via JS -->
+            <path id="gauge-fill" d="M10 75 A60 60 0 0 1 130 75" stroke="#58a6ff" stroke-width="10"
+                  stroke-linecap="round" fill="none"
+                  stroke-dasharray="188.5" stroke-dashoffset="188.5"/>
+          </svg>
+          <div class="gauge-value" id="gauge-value" style="color:var(--text-muted);">—</div>
+          <div class="gauge-label" id="gauge-sublabel">load a sample and run predict</div>
+        </div>
+
+        <div class="progress-bar-wrap mt-12" id="prob-bar-wrap" style="display:none;">
+          <div class="progress-bar-fill" id="prob-bar" style="width:0%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Result details -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Result</span>
+        <span id="result-model-name" class="card-meta mono" style="display:none;"></span>
+      </div>
+      <div class="card-body">
+        <div class="prediction-result" id="prediction-result">
+          <div id="result-pill-wrap"></div>
+
+          <div class="result-row">
+            <span class="result-row-label">Probability</span>
+            <span class="result-row-val" id="res-prob">—</span>
+          </div>
+          <div class="result-row">
+            <span class="result-row-label">Confidence</span>
+            <span class="result-row-val" id="res-conf">—</span>
+          </div>
+          <div class="result-row">
+            <span class="result-row-label">True label</span>
+            <span class="result-row-val" id="res-true">—</span>
+          </div>
+          <div class="result-row">
+            <span class="result-row-label">Model</span>
+            <span class="result-row-val mono" id="res-model">—</span>
+          </div>
+        </div>
+
+        <div id="result-placeholder" style="padding:24px 0; text-align:center;">
+          <span style="font-size:12px; color:var(--text-muted);">Results appear here after running inference</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ground truth indicator -->
+    <div class="card" id="ground-truth-card" style="display:none;">
+      <div class="card-header">
+        <span class="card-title">Ground truth</span>
+      </div>
+      <div class="card-body" style="display:flex; flex-direction:column; gap:8px;">
+        <div id="correct-indicator" class="flex-center gap-8">
+          <span id="correct-icon" style="font-size:18px;"></span>
+          <span id="correct-text" style="font-size:13px;"></span>
+        </div>
+        <span class="text-sm text-muted" id="true-label-text"></span>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+  // Pass server-side data to JS
+  window.TRAINED_MODELS = {{ trained_models | tojson }};
+</script>
+{% endblock %}
